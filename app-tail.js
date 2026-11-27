@@ -640,7 +640,10 @@
     }
     if (t.dataset && t.dataset.ei !== undefined) {
       const r = ED.rows[+t.dataset.ei]; if (!r) return;
-      const fld = t.dataset.ef, n = ED.sv - 1;
+      const fld = t.dataset.ef;
+      // Ưu tiên server ghi trên chính input: tránh ghi nhầm tab nếu ED.sv đổi
+      // giữa lúc render và lúc nhập.
+      const n = t.dataset.sv !== undefined ? +t.dataset.sv : ED.sv - 1;
       if (["link", "m3u8", "dub", "m3u8Dub"].indexOf(fld) >= 0) r.s[n][fld] = t.value.trim();
       else r[fld] = fld === "name" ? t.value : t.value.trim();
       edCounts();
@@ -864,8 +867,8 @@
     const linkWord = ED.sv === 2 ? "M3U8" : "Embed";
     rowsEl.innerHTML = `<div class="ed-eph"><span>Tập</span><span>Link ${linkWord} · Vietsub / Thuyết minh</span><span></span></div>` +
       slice.map(({ r, i }) => `<div class="ed-ep">
-        <input data-ei="${i}" data-ef="name" value="${esc(r.name)}" placeholder="Tập">
-        <div class="ed-links"><input data-ei="${i}" data-ef="link" value="${esc(r.s[n].link)}" placeholder="${linkWord} Vietsub..."><input class="ed-dub" data-ei="${i}" data-ef="dub" value="${esc(r.s[n].dub)}" placeholder="${linkWord} Thuyết minh..."></div>
+        <input data-ei="${i}" data-sv="${n}" data-ef="name" value="${esc(r.name)}" placeholder="Tập">
+        <div class="ed-links"><input data-ei="${i}" data-sv="${n}" data-ef="link" value="${esc(r.s[n].link)}" placeholder="${linkWord} Vietsub..."><input class="ed-dub" data-ei="${i}" data-sv="${n}" data-ef="dub" value="${esc(r.s[n].dub)}" placeholder="${linkWord} Thuyết minh..."></div>
         <button class="x" onclick="edEpDel(${i})" title="Xóa tập">✕</button></div>`).join("");
   }
   function edSv(k) { ED.sv = k; ED.page = 0; edRenderEps(); }
@@ -1343,6 +1346,9 @@
       views: num(f.views), likes: num(f.likes), dislikes: num(f.dislikes), shows: f.shows, countries: f.countries, formats: quality ? [quality] : [],
       slider: f.slider, m3u8: f.m3u8, m3u8Dub: f.m3u8Dub, sourceSlug: f.sourceSlug || {},
       dubEmbeds: { nc: f.embedDub[0] || "", kk: f.embedDub[1] || "", vp: f.embedDub[2] || "" },
+      // Mốc đổi episodes để web biết phải tải lại danh sách tập dù số tập không đổi
+      // (admin chỉ thêm/sửa link).
+      episodesRevision: Date.now(),
     };
     const payload = {
       title: f.title, titleen: f.titleEn || "", year: String(f.year || ""), genre: f.genres.join(","), country: f.countries[0] || "",
