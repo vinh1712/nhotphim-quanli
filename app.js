@@ -560,7 +560,9 @@ function normalizeStr(s) {
       }
 
 const _IMG_LIMITS = {
-        backdrop: { maxW: 2560, q: 0.9 },   // ảnh nền hero (hiển thị full-width)
+        // Backdrop hero: 1920 là đủ nét cho khung 21/10 full-width; 2560/q0.9
+        // trước đây cho ra file 0,8–1,7 MB, mỗi lần mở trang chủ tải cả chục file.
+        backdrop: { maxW: 1920, q: 0.84 },  // ảnh nền hero (hiển thị full-width)
         poster:   { maxW: 600,  q: 0.82 },  // poster thẻ phim
         logo:     { maxW: 600,  q: 0.88 }   // logo tên phim (giữ nền trong suốt)
       };
@@ -615,9 +617,11 @@ async function uploadImageToStorage(file, folder, opts) {
           "apikey": SB_KEY,
           "Authorization": "Bearer " + (_authToken || SB_KEY),
           "Content-Type": file.type || "application/octet-stream",
-          // Tên file là ngẫu nhiên và không bao giờ bị ghi đè -> cho trình duyệt cache 1 năm (xem lại gần như tức thì).
+          // Tên file là ngẫu nhiên và không bao giờ bị ghi đè -> cho trình duyệt/CDN cache 1 năm.
           // Avatar dùng đường dẫn cố định + upsert nên chỉ cache ngắn.
-          "cache-control": opts.upsert ? "max-age=3600" : "max-age=31536000"
+          // Lưu ý: ảnh cũ (trước khi có dòng này) đang trả `private, no-cache` nên lần nào
+          // mở trang cũng tải lại đủ byte — cần upload lại để ăn cache-control mới.
+          "cache-control": opts.upsert ? "public, max-age=3600" : "public, max-age=31536000, immutable"
         };
         if (opts.upsert) headers["x-upsert"] = "true";
         const doUpload = async (withUpsert) => {
@@ -699,7 +703,17 @@ async function uploadOrEmbed(file, folder, kind) {
         } catch (err) {
           console.warn("[uploadOrEmbed] Storage lỗi, chuyển sang nhúng ảnh:", err.message);
           const maxW = kind === "poster" ? 600 : kind === "logo" ? 500 : 1280;
-          const url = await downscaleToDataUrl(file, maxW, kind);
+          let url = await downscaleToDataUrl(file, maxW, kind);
+          // Data URL được lưu thẳng vào cột movies, mà cột backdrop nằm trong MỌI
+          // request danh sách (web, admin, auto-sync). Một ảnh nhúng 650KB từng làm
+          // list phình 1,13MB/lần. Nén lại mạnh hơn, và chặn hẳn nếu vẫn quá nặng.
+          if (url.length > 120000) {
+            const smaller = await downscaleToDataUrl(file, kind === "logo" ? 360 : 960, kind);
+            if (smaller.length < url.length) url = smaller;
+          }
+          if (url.length > 200000) {
+            throw new Error("Ảnh nhúng quá lớn (>150KB sau khi nén) — bucket 'images' chưa cho upload public nên không lưu được ảnh vào DB. Sửa policy bucket rồi thử lại.");
+          }
           return { url, embedded: true, reason: err.message };
         }
       }
